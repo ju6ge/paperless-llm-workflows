@@ -1940,10 +1940,10 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "llama-cpp-2"
-version = "0.1.152"
-source = "git+https://github.com/ju6ge/llama-cpp-rs?branch=feature%2Fenable-sampler-backend-offloading#f7e9f3e4a4ff1417829ba8d14783e0d7c4f8899c"
+version = "0.1.161"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e5249e590eab4a5015ba35cf078a4548b941e841ef8024310c3a10b2edb7179"
 dependencies = [
- "encoding_rs",
  "enumflags2",
  "llama-cpp-sys-2",
  "thiserror 2.0.18",
@@ -1953,8 +1953,9 @@ dependencies = [
 
 [[package]]
 name = "llama-cpp-sys-2"
-version = "0.1.152"
-source = "git+https://github.com/ju6ge/llama-cpp-rs?branch=feature%2Fenable-sampler-backend-offloading#f7e9f3e4a4ff1417829ba8d14783e0d7c4f8899c"
+version = "0.1.161"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9bea77fde41bbc15a278891cd5edd2ba07c5260d162614b41080ba1f100b39b"
 dependencies = [
  "bindgen",
  "cc",
