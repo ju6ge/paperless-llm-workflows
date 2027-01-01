@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [ 0.5.2 - 2027-01-01]
+
+Pure rust dependency updates, latest llama.cpp version
+
+Paperless Verion support note: This release is guaranteed to work fully with paperless `v2.20.15` … newer `v3.x` version will mostly work but automatic workflow creation
+might not, due to paperless-ngx api changes. Paperless-ngx api is unstable and not versioned according to semver, so support is provided on a best effort basis.
+
 ## [ 0.5.1 - 2026-10-20]
 
 ### Added
