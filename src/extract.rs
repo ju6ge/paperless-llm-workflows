@@ -4,7 +4,6 @@ use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::BatchAddError;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::AddBos;
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::sampling::LlamaSampler;
@@ -12,6 +11,7 @@ use llama_cpp_2::token::LlamaToken;
 use llama_cpp_2::token::data::LlamaTokenData;
 use llama_cpp_2::token::data_array::LlamaTokenDataArray;
 use llama_cpp_2::token::logit_bias::LlamaLogitBias;
+use llama_cpp_2::vocab::LlamaVocab;
 use schemars::Schema;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -135,6 +135,27 @@ fn collect_valid_tokens(data_array: &LlamaTokenDataArray) -> Vec<LlamaTokenData>
         .collect()
 }
 
+/// Detokenize a single token into text.
+///
+/// Uses the incremental decoder so that UTF-8 sequences split across
+/// multiple token pieces are decoded correctly.
+fn token_piece(
+    decoder: &mut encoding_rs::Decoder,
+    vocab: &LlamaVocab,
+    token: LlamaToken,
+) -> String {
+    let piece = vocab.token_to_piece(token, true, None);
+    let mut out = String::new();
+    let max_len = decoder.max_utf8_buffer_length(piece.len()).unwrap();
+    out.reserve(max_len);
+    let (result, _, _) = decoder.decode_to_string(&piece, &mut out, false);
+    assert!(
+        matches!(result, encoding_rs::CoderResult::InputEmpty),
+        "UTF-8 decoder failed to consume the complete token piece"
+    );
+    out
+}
+
 /// Maps each possible first Unicode code point to the list of vocabulary
 /// tokens that start with it.  Built once per model load.
 pub struct FirstCharIndex {
@@ -146,21 +167,22 @@ pub struct FirstCharIndex {
 
 fn build_first_char_index(model: &LlamaModel) -> FirstCharIndex {
     let vocab_size = model.n_vocab();
+    let vocab = model.vocab();
     let mut map: HashMap<char, Vec<LlamaToken>> = HashMap::new();
     let mut reps: Vec<LlamaToken> = Vec::new();
     let mut seen_chars: std::collections::HashSet<char> = std::collections::HashSet::new();
 
     for i in 0..vocab_size {
         let tok = LlamaToken(i);
-        let mut decoder = encoding_rs::UTF_8.new_decoder();
-        let piece = match model.token_to_piece(tok, &mut decoder, true, None) {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
+        let piece_bytes = vocab.token_to_piece(tok, true, None);
+        let piece = String::from_utf8_lossy(&piece_bytes);
         let first = piece.chars().next();
         if let Some(c) = first {
             if seen_chars.insert(c) {
-                reps.push(model.str_to_token(&c.to_string(), AddBos::Never).unwrap()[0]);
+                let rep_tokens = vocab.tokenize(c.to_string().as_bytes(), false, false);
+                if let Some(&rep) = rep_tokens.first() {
+                    reps.push(rep);
+                }
             }
             map.entry(c).or_default().push(tok);
         }
@@ -187,20 +209,14 @@ fn find_longest_prefix_token(
         return None;
     }
     // Multiple valid tokens: check if they form a prefix chain
+    let vocab = model.vocab();
     let mut token_pieces: Vec<(llama_cpp_2::token::LlamaToken, String)> = valid_tokens
         .iter()
-        .filter_map(|td| {
-            let mut decoder = encoding_rs::UTF_8.new_decoder();
-            let piece = model
-                .token_to_piece(td.id(), &mut decoder, true, None)
-                .ok()?;
-            Some((td.id(), piece.to_string()))
+        .map(|td| {
+            let piece = vocab.token_to_piece(td.id(), true, None);
+            (td.id(), String::from_utf8_lossy(&piece).into_owned())
         })
         .collect();
-    if token_pieces.len() != valid_tokens.len() {
-        // prefix matching can only fail if some possible next tokens can not be decoded!
-        return None;
-    }
     token_pieces.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
     let longest = token_pieces.first()?.0.clone();
     let longest_str = &token_pieces.first()?.1;
@@ -216,7 +232,7 @@ fn find_longest_prefix_token(
 /// valid.  If exactly one first char survives, build a filtered array of
 /// all tokens with that first char and apply grammar again.
 fn try_grammar_based_deterministic_inject(
-    grammar_sampler: &LlamaSampler,
+    grammar_sampler: &mut LlamaSampler,
     index: &FirstCharIndex,
     model: &LlamaModel,
 ) -> Option<LlamaToken> {
@@ -331,11 +347,9 @@ impl LLModelExtractor {
             .with_n_batch(2048)
             .with_n_ubatch(512);
 
-        let mut decoder = encoding_rs::UTF_8.new_decoder();
-        let eos_string = &model
-            .token_to_piece(model.token_eos(), &mut decoder, true, None)
-            .unwrap()
-            .to_string();
+        let vocab = model.vocab();
+        let eos_string =
+            String::from_utf8_lossy(&vocab.token_to_piece(vocab.eos(), true, None)).into_owned();
 
         let first_char_index = build_first_char_index(&model);
 
@@ -343,7 +357,7 @@ impl LLModelExtractor {
             backend,
             model,
             ctx_params,
-            eos_string: eos_string.to_string(),
+            eos_string,
             first_char_index,
         })
     }
@@ -357,18 +371,13 @@ impl LLModelExtractor {
     ) -> Result<Value, ModelError> {
         let grammar = gen_gbnf(response_schema, self.eos_string.to_string());
 
+        let vocab = self.model.vocab();
         let json_str_term_tokens = (0..self.model.n_vocab())
             .filter_map(|t| {
-                let mut decoder = encoding_rs::UTF_8.new_decoder();
-                if let Ok(s) = self
-                    .model
-                    .token_to_piece(LlamaToken(t), &mut decoder, true, None)
-                {
-                    if s.trim().ends_with("\"") && !s.contains("\\") {
-                        Some(LlamaToken(t))
-                    } else {
-                        None
-                    }
+                let piece_bytes = vocab.token_to_piece(LlamaToken(t), true, None);
+                let s = String::from_utf8_lossy(&piece_bytes);
+                if s.trim().ends_with("\"") && !s.contains("\\") {
+                    Some(LlamaToken(t))
                 } else {
                     None
                 }
@@ -403,10 +412,7 @@ impl LLModelExtractor {
                 [(0, gpu_filter_sampler)],
             )
             .expect("unable to create the llama_context");
-        let tokens_list = self
-            .model
-            .str_to_token(&prompt, AddBos::Always)
-            .unwrap_or_else(|_| panic!("failed to tokenize {prompt}"));
+        let tokens_list = self.model.vocab().tokenize(prompt.as_bytes(), true, false);
         let n_len = tokens_list.len() + 4096;
 
         let batch_chunk_size: usize = 512;
@@ -456,7 +462,7 @@ impl LLModelExtractor {
             // Fast path: probe with first-char index (~50-500 tokens)
             let inject_start = Instant::now();
             if let Some(injected) = try_grammar_based_deterministic_inject(
-                &grammar_sampler,
+                &mut grammar_sampler,
                 &self.first_char_index,
                 &self.model,
             ) {
@@ -464,14 +470,11 @@ impl LLModelExtractor {
                 injected_tokens += 1;
                 injected_elapsed_ms += inject_start.elapsed().as_secs_f64() * 1_000.0;
 
-                if injected == self.model.token_eos() {
+                if injected == self.model.vocab().eos() {
                     break;
                 }
 
-                let output_string = self
-                    .model
-                    .token_to_piece(injected, &mut decoder, true, None)
-                    .unwrap();
+                let output_string = token_piece(&mut decoder, &self.model.vocab(), injected);
                 if dry_run {
                     print!("{output_string}");
                     let _ = std::io::stdout().flush();
@@ -485,10 +488,10 @@ impl LLModelExtractor {
             } else {
                 // Decode batched deterministic tokens to advance context
                 if let Some(last_inject_substring) = last_inject_substring.take() {
-                    let tokens_list = self
-                        .model
-                        .str_to_token(&last_inject_substring, AddBos::Never)
-                        .unwrap_or_else(|_| panic!("failed to tokenize injection"));
+                    let tokens_list =
+                        self.model
+                            .vocab()
+                            .tokenize(last_inject_substring.as_bytes(), false, false);
                     let last_index = tokens_list.len() as i32 - 1;
                     for (batch_i, token_batch) in tokens_list.chunks(batch_chunk_size).enumerate() {
                         batch.clear();
@@ -533,7 +536,7 @@ impl LLModelExtractor {
                 sampled_tokens += 1;
                 sampled_elapsed_ms += sample_start.elapsed().as_secs_f64() * 1_000.0;
 
-                if token == self.model.token_eos() {
+                if token == self.model.vocab().eos() {
                     break;
                 }
                 batch.add(token, n_cur, &[0], true)?;
@@ -542,10 +545,7 @@ impl LLModelExtractor {
                 forward_passes += 1;
                 batch.clear();
 
-                let output_string = self
-                    .model
-                    .token_to_piece(token, &mut decoder, true, None)
-                    .unwrap();
+                let output_string = token_piece(&mut decoder, &self.model.vocab(), token);
                 if dry_run {
                     print!("{output_string}");
                     let _ = std::io::stdout().flush();
