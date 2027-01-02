@@ -344,6 +344,9 @@ pub async fn get_all_docs(client: &mut Client) -> Vec<Document> {
             Default::default(),
             Default::default(),
             Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
         )
         .filter_map(async |doc_request| {
             doc_request
