@@ -641,6 +641,10 @@ pub(crate) fn create_workflow_from_custom_field(
             remove_change_users: None,
             remove_change_groups: None,
             email: None,
+            passwords: None,
+            ai_suggestion_fields: None,
+            ai_create_missing: None,
+            ai_overwrite_existing: None,
         }],
     }
 }
