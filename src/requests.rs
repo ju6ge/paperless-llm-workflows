@@ -83,7 +83,7 @@ pub async fn get_generated_workflow_for_custom_fields<'a>(
     info!("Fetching workflows from server");
     client
         .workflows()
-        .list_stream(None)
+        .list_stream(None, None, None, None, None)
         .filter_map(async |workflow_result| {
             let workflow = workflow_result.ok()?;
             if workflow.name.starts_with("🧠") {
