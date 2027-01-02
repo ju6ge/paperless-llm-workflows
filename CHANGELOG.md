@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [ 0.6.0 - 2027-01-02]
+
+Guarantee API compatibility with paperless ngx version 3.6.3
+
+### Changed
+- updated paperless api client crate to version 6.3.1
+
+### Added
+- add debug log output when processing a webhook requests exits early
+
 ## [ 0.5.2 - 2027-01-01]
 
 Pure rust dependency updates, latest llama.cpp version
