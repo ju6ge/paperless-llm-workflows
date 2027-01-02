@@ -2331,9 +2331,9 @@ dependencies = [
 
 [[package]]
 name = "paperless-api-client"
-version = "6.2.0"
+version = "6.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1976b3821992f0caab7d8a042158ade4d16603e171a4093af3267205ca3ec6da"
+checksum = "bb4c9088d18abe8cd839af547c4bf1382d9401252d0740604fdbab882bd7ce8a"
 dependencies = [
  "anyhow",
  "async-trait",
