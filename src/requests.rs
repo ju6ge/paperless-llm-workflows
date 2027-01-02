@@ -31,7 +31,6 @@ pub async fn processed_doc_update(
                 tags: Some(tags),
                 created: None,
                 created_date: None,
-                deleted_at: None,
                 archive_serial_number: None,
                 owner: None,
                 set_permissions: None,
@@ -84,7 +83,7 @@ pub async fn get_generated_workflow_for_custom_fields<'a>(
     info!("Fetching workflows from server");
     client
         .workflows()
-        .list_stream(None)
+        .list_stream(None, None, None, None, None)
         .filter_map(async |workflow_result| {
             let workflow = workflow_result.ok()?;
             if workflow.name.starts_with("🧠") {
@@ -127,8 +126,11 @@ pub async fn update_workflow_trigger_ignore_tags<'a>(
                 filter_has_tags: None,
                 filter_has_all_tags: None,
                 filter_custom_field_query: None,
+                filter_has_any_correspondents: None,
                 filter_has_not_correspondents: None,
+                filter_has_any_document_types: None,
                 filter_has_not_document_types: None,
+                filter_has_any_storage_paths: None,
                 filter_has_not_storage_paths: None,
                 filter_has_correspondent: None,
                 filter_has_document_type: None,
@@ -345,6 +347,9 @@ pub async fn get_all_docs(client: &mut Client) -> Vec<Document> {
             Default::default(),
             Default::default(),
             Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
         )
         .filter_map(async |doc_request| {
             doc_request
@@ -423,7 +428,6 @@ pub(crate) async fn update_document_tags(
                 content: Default::default(),
                 created: Default::default(),
                 created_date: Default::default(),
-                deleted_at: Default::default(),
                 archive_serial_number: Default::default(),
                 owner: Default::default(),
                 set_permissions: Default::default(),
@@ -454,7 +458,6 @@ pub(crate) async fn update_document_tag_ids(
                 content: Default::default(),
                 created: Default::default(),
                 created_date: Default::default(),
-                deleted_at: Default::default(),
                 archive_serial_number: Default::default(),
                 owner: Default::default(),
                 set_permissions: Default::default(),
@@ -495,7 +498,6 @@ pub(crate) async fn update_document_custom_fields(
                 content: Default::default(),
                 created: Default::default(),
                 created_date: Default::default(),
-                deleted_at: Default::default(),
                 archive_serial_number: Default::default(),
                 owner: Default::default(),
                 set_permissions: Default::default(),
@@ -568,7 +570,6 @@ pub(crate) async fn update_doc_correspondent(
                 tags: Default::default(),
                 created: Default::default(),
                 created_date: Default::default(),
-                deleted_at: Default::default(),
                 archive_serial_number: Default::default(),
                 owner: Default::default(),
                 set_permissions: Default::default(),

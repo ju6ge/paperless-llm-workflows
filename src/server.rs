@@ -536,12 +536,15 @@ impl WebhookParams {
                         });
                         Ok(())
                     } else {
+                        log::debug!("document not found!");
                         Err(WebhookError::DocumentDoesNotExist(doc_id))
                     }
                 } else {
+                    log::debug!("document invalid!");
                     Err(WebhookError::InvalidDocumentId)
                 }
             } else {
+                log::debug!("document id could not be parsed!");
                 Err(WebhookError::DocumentUrlParsingIDFailed)
             }
         } else {
